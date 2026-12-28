@@ -1,0 +1,98 @@
+#!/usr/bin/python3 -I
+# Copyright (C) 2026 Christophe BAILLON <cb@eyona.com> and <dev@fluid-ng.com>
+# SPDX-License-Identifier: AGPL-3.0-or-later
+"""Contrôle personnalisé PMG (API v1). Ne bloque jamais un mail : en cas de panne, répond OK.
+
+/etc/fluid-ng-pmg-ml.conf : mode=off (pas de fluid-ng-pmg-ml), mode=shadow (journalise) ou mode=active.
+Si /var/spool/fluid-ng-pmg-ml-observe existe, une copie y est déposée pour l'observation Rspamd.
+"""
+import json
+import os
+import socket
+import sys
+import syslog
+
+SOCK = os.environ.get("PMGML_SOCK", "/run/fluid-ng-pmg-ml/fluid-ng-pmg-ml.sock")
+CONF = os.environ.get("PMGML_CONF", "/etc/fluid-ng-pmg-ml.conf")
+OBS = os.environ.get("PMGML_OBS", "/var/spool/fluid-ng-pmg-ml-observe")
+OBS_MAX = 2000      # copies en attente au plus : protège le disque si Rspamd est arrêté
+CAP = 1.9          # sous le niveau 3 de PMG, quoi que réponde le démon
+
+
+def mode():
+    try:
+        with open(CONF) as f:
+            for line in f:
+                v = line.replace(" ", "").strip()
+                if v in ("mode=active", "mode=off"):
+                    return v[5:]
+    except OSError:
+        pass
+    return "shadow"
+
+
+def ask(path):
+    with open(path, "rb") as f:
+        raw = f.read(2_000_000)
+    s = socket.socket(socket.AF_UNIX)
+    s.settimeout(3)
+    s.connect(SOCK)
+    s.sendall(raw)
+    s.shutdown(socket.SHUT_WR)
+    out = b""
+    while chunk := s.recv(65536):
+        out += chunk
+    return json.loads(out)
+
+
+def deposit(path, ml):
+    """Copie pour l'observateur. Le dossier appartient à un autre compte : ne suivre aucun lien."""
+    try:
+        d = os.open(OBS, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    except OSError:
+        return
+    try:
+        if len(os.listdir(d)) >= OBS_MAX * 2:
+            return
+        st, name = os.fstat(d), os.path.basename(path)
+        with open(path, "rb") as f:
+            raw = f.read(2_000_000)
+
+        def put(n, data):
+            fd = os.open(n, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600, dir_fd=d)
+            with os.fdopen(fd, "wb") as f:
+                f.write(data)
+                if os.geteuid() == 0:
+                    os.fchown(f.fileno(), st.st_uid, st.st_gid)
+        if ml is not None:
+            put(name + ".ml", b"%.2f" % ml)
+        put("." + name + ".tmp", raw)
+        os.rename("." + name + ".tmp", name + ".eml", src_dir_fd=d, dst_dir_fd=d)
+    finally:
+        os.close(d)
+
+
+result, ml, md = "OK", None, mode()
+try:
+    if md != "off" and len(sys.argv) == 3 and sys.argv[1] == "v1":
+        r = ask(sys.argv[2])
+        score = min(max(float(r["score"]), 0.0), CAP)
+        ml = score
+        syslog.openlog("fluid-ng-pmg-ml", 0, syslog.LOG_MAIL)
+        syslog.syslog(f"{os.path.basename(sys.argv[2])}: p={r['p']} score={score:.2f} mode={md} "
+                      f"raisons={','.join(r['raisons'])}")
+        if md == "active" and score > 0:
+            result = f"SCORE: {score:.2f}"
+except Exception as e:
+    result = "OK"
+    try:
+        syslog.syslog(syslog.LOG_WARNING, f"fluid-ng-pmg-ml indisponible: {type(e).__name__}")
+    except Exception:
+        pass
+try:
+    if len(sys.argv) == 3:
+        deposit(sys.argv[2], ml)
+except Exception:
+    pass                # l'observation ne doit jamais gêner un mail
+print("v1")
+print(result)

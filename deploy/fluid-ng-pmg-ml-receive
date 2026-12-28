@@ -1,0 +1,53 @@
+#!/usr/bin/python3 -I
+# Copyright (C) 2026 Christophe BAILLON <cb@eyona.com> and <dev@fluid-ng.com>
+# SPDX-License-Identifier: AGPL-3.0-or-later
+"""Reçoit un modèle sur une passerelle, et ne sait rien faire d'autre.
+
+Lancé comme commande imposée d'une clé SSH, sous le compte fluid-ng-pmg-ml-push : une archive tar
+sur l'entrée standard, contenant exactement les trois fichiers du modèle. La machine
+d'entraînement lit du courrier hostile : elle n'a ni root ni terminal sur la passerelle.
+"""
+import io
+import os
+import sys
+import tarfile
+
+NAMES = ("words.npz", "trees.txt", "model.json")        # model.json en dernier : il déclenche le rechargement
+MAX = 48 * 1024 * 1024       # pour les trois fichiers ensemble ; un modèle en fait quelques-uns
+
+
+def receive(data: bytes, dest: str) -> None:
+    if len(data) > MAX + 65536:                  # en-têtes de l'archive en plus
+        raise ValueError("archive trop grande")
+    files = {}
+    with tarfile.open(fileobj=io.BytesIO(data), mode="r:") as tar:
+        for m in tar:
+            if m.name not in NAMES or m.name in files or not m.isreg() or not 0 < m.size <= MAX - sum(map(len, files.values())):
+                raise ValueError("contenu refusé : " + repr(m.name)[:80])
+            files[m.name] = tar.extractfile(m).read()
+    if len(files) != len(NAMES):
+        raise ValueError("il manque un fichier du modèle")
+    for n in NAMES:
+        tmp = os.path.join(dest, "." + n + ".tmp")
+        try:
+            os.unlink(tmp)
+        except FileNotFoundError:
+            pass
+        with os.fdopen(os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o644), "wb") as f:
+            f.write(files[n])
+    for n in NAMES:
+        os.replace(os.path.join(dest, "." + n + ".tmp"), os.path.join(dest, n))
+
+
+def main():
+    data = sys.stdin.buffer.read(MAX + 65536 + 1)
+    try:
+        receive(data, "/opt/fluid-ng-pmg-ml/model")
+    except (ValueError, OSError, tarfile.TarError) as e:
+        print("modèle refusé :", e, file=sys.stderr)
+        sys.exit(1)
+    print("modèle reçu")
+
+
+if __name__ == "__main__":
+    main()

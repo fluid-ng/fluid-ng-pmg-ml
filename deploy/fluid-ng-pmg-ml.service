@@ -1,0 +1,25 @@
+# Copyright (C) 2026 Christophe BAILLON <cb@eyona.com> and <dev@fluid-ng.com>
+# SPDX-License-Identifier: AGPL-3.0-or-later
+[Unit]
+Description=Mini-modele antispam pour Proxmox Mail Gateway
+After=network.target
+
+[Service]
+DynamicUser=yes
+WorkingDirectory=/opt/fluid-ng-pmg-ml
+Environment=OMP_NUM_THREADS=1
+ExecStart=/opt/fluid-ng-pmg-ml/venv/bin/python -m pmgml serve --model /opt/fluid-ng-pmg-ml/model --socket /run/fluid-ng-pmg-ml/fluid-ng-pmg-ml.sock
+ExecReload=/bin/kill -HUP $MAINPID
+RuntimeDirectory=fluid-ng-pmg-ml
+Restart=always
+RestartSec=2
+MemoryMax=1G
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateNetwork=yes
+PrivateTmp=yes
+RestrictAddressFamilies=AF_UNIX
+
+[Install]
+WantedBy=multi-user.target

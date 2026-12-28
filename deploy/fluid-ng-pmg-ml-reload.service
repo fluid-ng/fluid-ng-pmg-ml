@@ -1,0 +1,8 @@
+# Copyright (C) 2026 Christophe BAILLON <cb@eyona.com> and <dev@fluid-ng.com>
+# SPDX-License-Identifier: AGPL-3.0-or-later
+[Unit]
+Description=Recharger fluid-ng-pmg-ml
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/systemctl reload fluid-ng-pmg-ml

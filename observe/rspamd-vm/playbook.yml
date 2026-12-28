@@ -1,0 +1,141 @@
+---
+# Copyright (C) 2026 Christophe BAILLON <cb@eyona.com> and <dev@fluid-ng.com>
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# ansible-playbook -i "10.0.0.50," -u root playbook.yml -e '{"pmg_nodes":["10.0.0.11","10.0.0.12"]}'
+# Debian 12 ou 13, VM dédiée : 2 vCPU, 4 Go de RAM, 20 Go de disque.
+- hosts: all
+  become: true
+  vars:
+    pmg_nodes: []
+    # À donner : une version publiée depuis plus de 8 jours, 4.3.5 au moins (failles corrigées).
+    rspamd_version: ""
+  pre_tasks:
+    - ansible.builtin.assert:
+        that: pmg_nodes | length > 0
+        fail_msg: Donner pmg_nodes, la liste des IP des nœuds PMG
+    - ansible.builtin.assert:
+        that: rspamd_version is version("4.3.5", ">=")
+        fail_msg: Donner rspamd_version, 4.3.5 au moins, publiée depuis plus de 8 jours
+  tasks:
+    - name: Paquets de base
+      ansible.builtin.apt:
+        name: [ca-certificates, curl, gpg, nftables, nginx, openssl, redis-server, unbound]
+        update_cache: true
+
+    - name: Dossier du certificat
+      ansible.builtin.file:
+        path: /etc/fluid-ng-pmg-ml-tls
+        state: directory
+        mode: "0700"
+
+    # Il dure 365 jours : à moins de 30 jours de sa fin, il est ôté puis refait par la tâche suivante.
+    - name: Le certificat en place vaut-il encore 30 jours ?
+      ansible.builtin.command: openssl x509 -checkend 2592000 -noout -in /etc/fluid-ng-pmg-ml-tls/rspamd.pem
+      register: cert_encore_valable
+      failed_when: false
+      changed_when: false
+
+    - name: Ôter un certificat proche de sa fin
+      ansible.builtin.file:
+        path: /etc/fluid-ng-pmg-ml-tls/rspamd.pem
+        state: absent
+      when: cert_encore_valable.rc != 0
+      notify: recharger nginx
+
+    # Certificat propre à cette VM. Le copier sur chaque nœud PMG (réglage « ca » de l'observateur).
+    - name: Certificat du trajet entre PMG et Rspamd
+      ansible.builtin.command: >-
+        openssl req -x509 -newkey rsa:3072 -nodes -days 365
+        -subj /CN={{ inventory_hostname }} -addext subjectAltName=IP:{{ inventory_hostname }}
+        -keyout /etc/fluid-ng-pmg-ml-tls/rspamd.key -out /etc/fluid-ng-pmg-ml-tls/rspamd.pem
+      args:
+        creates: /etc/fluid-ng-pmg-ml-tls/rspamd.pem
+
+    - name: Rapporter le certificat (partie publique)
+      ansible.builtin.fetch:
+        src: /etc/fluid-ng-pmg-ml-tls/rspamd.pem
+        dest: fluid-ng-pmg-ml-rspamd-ca.pem
+        flat: true
+
+    - name: HTTPS devant Rspamd
+      ansible.builtin.copy:
+        src: nginx-rspamd.conf
+        dest: /etc/nginx/conf.d/rspamd.conf
+        mode: "0644"
+      notify: recharger nginx
+
+    - name: Clé du dépôt Rspamd
+      ansible.builtin.get_url:
+        url: https://rspamd.com/apt-stable/gpg.key
+        dest: /etc/apt/keyrings/rspamd.asc
+        checksum: "sha256:218ef36314c2e4c8a0b05702cf7489c12e18e69916e805d806e6464d87277bec"
+        mode: "0644"
+
+    - name: Dépôt Rspamd
+      ansible.builtin.copy:
+        dest: /etc/apt/sources.list.d/rspamd.list
+        content: "deb [signed-by=/etc/apt/keyrings/rspamd.asc] https://rspamd.com/apt-stable/ {{ ansible_facts['distribution_release'] }} main\n"
+        mode: "0644"
+
+    - name: Rspamd
+      ansible.builtin.apt:
+        name: "rspamd={{ rspamd_version }}-*"
+        update_cache: true
+        install_recommends: false
+
+    - name: Configuration Rspamd
+      ansible.builtin.copy:
+        src: local.d/
+        dest: /etc/rspamd/local.d/
+        mode: "0644"
+      notify: redémarrer rspamd
+
+    - name: Dossier des règles
+      ansible.builtin.file:
+        path: /etc/nftables.d
+        state: directory
+        mode: "0755"
+
+    - name: Pare-feu, table dédiée
+      ansible.builtin.copy:
+        dest: /etc/nftables.d/rspamd.nft
+        content: |
+          table inet rspamd_observe
+          delete table inet rspamd_observe
+          table inet rspamd_observe {
+            chain input {
+              type filter hook input priority -5; policy accept;
+              iif lo accept
+              ip saddr { {{ pmg_nodes | join(', ') }} } tcp dport 11343 accept
+              tcp dport { 11332, 11333, 11334, 11343, 6379 } drop
+            }
+          }
+        mode: "0644"
+      notify: recharger nftables
+
+    - name: Charger la table au démarrage
+      ansible.builtin.lineinfile:
+        path: /etc/nftables.conf
+        line: 'include "/etc/nftables.d/*.nft"'
+      notify: recharger nftables
+
+    - name: Services actifs
+      ansible.builtin.service:
+        name: "{{ item }}"
+        state: started
+        enabled: true
+      loop: [unbound, redis-server, rspamd, nginx, nftables]
+
+    - ansible.builtin.meta: flush_handlers
+
+    - name: Vérifier la configuration
+      ansible.builtin.command: rspamadm configtest
+      changed_when: false
+
+  handlers:
+    - name: redémarrer rspamd
+      ansible.builtin.service: {name: rspamd, state: restarted}
+    - name: recharger nftables
+      ansible.builtin.service: {name: nftables, state: restarted}
+    - name: recharger nginx
+      ansible.builtin.service: {name: nginx, state: reloaded}

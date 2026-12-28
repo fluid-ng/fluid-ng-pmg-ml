@@ -1,0 +1,7 @@
+corpus/
+corpus.db*
+model/
+venv/
+__pycache__/
+model.*/
+.cycle.lock

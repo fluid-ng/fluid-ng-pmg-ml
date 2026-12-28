@@ -1,0 +1,23 @@
+# Copyright (C) 2026 Christophe BAILLON <cb@eyona.com> and <dev@fluid-ng.com>
+# SPDX-License-Identifier: AGPL-3.0-or-later
+[Unit]
+Description=Observation Rspamd du trafic PMG (sans effet sur les mails)
+After=network-online.target
+
+[Service]
+User=fluid-ng-pmg-ml-observe
+SupplementaryGroups=systemd-journal
+ExecStart=/usr/bin/python3 -I /opt/fluid-ng-pmg-ml/observe/pmg_observe.py run
+Restart=always
+RestartSec=5
+Nice=10
+MemoryMax=300M
+UMask=0077
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+ReadWritePaths=/var/spool/fluid-ng-pmg-ml-observe /var/lib/fluid-ng-pmg-ml-observe
+
+[Install]
+WantedBy=multi-user.target
