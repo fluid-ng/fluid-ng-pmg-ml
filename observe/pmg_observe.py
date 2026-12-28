@@ -221,7 +221,7 @@ def read_journal(db, lines=None):
 
 
 def true_score(logged, hits):
-    """La note de PMG avant sa coupe à l'entier, et sans notre propre avis.
+    """La note de PMG avant troncature à l'entier, et sans notre propre avis.
 
     PMG additionne les points, coupe à l'entier, et n'écrit que l'entier : 1,6 s'écrit 1, et
     1,6 + 1,9 atteint pourtant son niveau 3. On refait la somme des points de « hits= » (liste

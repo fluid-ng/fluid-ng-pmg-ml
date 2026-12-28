@@ -11,7 +11,7 @@ get() {
     { echo "téléchargement échoué : $1" >&2; exit 1; }
   verifie "$2"
 }
-# Chaque fichier doit avoir la somme relevée le 2026-12-28 : sinon on s'arrête.
+# L'empreinte SHA-256 de chaque fichier doit être celle relevée le 2026-12-28 : sinon on s'arrête.
 verifie() {
   local f="${1##*/}" attendu
   attendu=$(awk -v f="$f" '$2 == f {print $1}' "$SOMMES")
@@ -20,7 +20,7 @@ verifie() {
 }
 
 # Spam récent (untroubled.org, sans restriction, attribution demandée). Les mois clos seulement : le mois
-# en cours change chaque jour et ne peut pas avoir de somme.
+# en cours change chaque jour et son empreinte avec lui.
 mkdir -p untroubled
 for f in 2024 2025 2026-{01..11}; do
   get "https://untroubled.org/spam/$f.7z" "$f.7z"

@@ -1,6 +1,6 @@
 # Copyright (C) 2026 Christophe BAILLON <cb@eyona.com> and <dev@fluid-ng.com>
 # SPDX-License-Identifier: AGPL-3.0-or-later
-# Versions publiées depuis plus de 8 jours au 2026-12-28, avec les sommes des roues x86_64 (Python 3.11 à 3.13).
+# Versions publiées depuis plus de 8 jours au 2026-12-28, avec les empreintes SHA-256 des paquets wheel x86_64 (Python 3.11 à 3.13).
 # Installer avec : pip install --require-hashes -r requirements-train.txt
 -r requirements-run.txt
 scikit-learn==1.7.2 \
