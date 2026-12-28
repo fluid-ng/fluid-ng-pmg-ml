@@ -1,16 +1,19 @@
 # fluid-ng-pmg-ml
 
-Un module pour Proxmox Mail Gateway (PMG) : un mini-modèle antispam sur CPU. Il ajoute de 0 à 1,9 point au score SpamAssassin, sans jamais le remplacer : la règle de PMG agit dès 3 points, le
-modèle ne classe donc jamais un message à lui seul.
+English | [Français](README-fr.md)
 
-- **Modèle** : mots hachés (régression logistique TF-IDF), puis LightGBM sur 56 variables de structure (liens trompeurs, Reply-To, texte caché, pièces jointes…). Même principe que [SpamML](https://github.com/coworkinc/spamml), code indépendant.
-- **Coût mesuré** (2 cœurs, corpus SpamAssassin) : 2 ms par mail en médiane, 5 ms au 95e centile, environ 25 ms client compris, 175 Mo de RAM.
-- **Vie privée** : le modèle ne contient que des poids hachés. Le démon n'a pas accès au réseau.
+A module for Proxmox Mail Gateway (PMG): a small anti-spam model that runs on the CPU. It adds 0 to 1.9 points to the SpamAssassin score and never replaces it: PMG's rule acts from 3 points, so the model never classifies a message on its own.
 
-Projet indépendant de Fluid-NG, ni édité ni soutenu par Proxmox Server Solutions GmbH. « Proxmox » est une marque de
-son propriétaire. Le module Python s'appelle `pmgml`.
+- **Model**: hashed words (TF-IDF logistic regression), then LightGBM on 56 structural features (deceptive links, Reply-To, hidden text, attachments…). Same principle as [SpamML](https://github.com/coworkinc/spamml), independent code.
+- **Measured cost** (2 cores, SpamAssassin corpus): 2 ms per message (median), 5 ms at the 95th percentile, about 25 ms including the client, 175 MB of RAM.
+- **Privacy**: the model holds only hashed weights. The daemon has no network access.
 
-## 1. Installer, sur la machine d'entraînement
+An independent project by Fluid-NG, neither published nor supported by Proxmox Server Solutions GmbH. "Proxmox" is a
+trademark of its owner. The Python module is named `pmgml`.
+
+The command output, the reports and the comments in the code are in French for now.
+
+## 1. Install, on the training machine
 
 ```bash
 apt install python3-venv libgomp1 p7zip-full bzip2 curl
@@ -18,31 +21,31 @@ python3 -m venv venv && . venv/bin/activate
 pip install --require-hashes -r requirements-train.txt
 ```
 
-Pas besoin de GPU. N'entraîne pas sur la passerelle elle-même.
+No GPU needed. Do not train on the gateway itself.
 
-## 2. Constituer le corpus
+## 2. Build the corpus
 
-### Tes mails (indispensables)
+### Your own mail (essential)
 
 ```bash
-python -m pmgml import /chemin/spams-verifies --label spam --source quarantaine --own
-python -m pmgml import /chemin/Maildir        --label ham  --source boites      --own
+python -m pmgml import /path/verified-spam --label spam --source quarantaine --own
+python -m pmgml import /path/Maildir       --label ham  --source boites      --own
 ```
 
-Accepte un dossier de `.eml`, un Maildir, un mbox ou un fichier seul. La quarantaine PMG se trouve dans `/var/spool/pmg/spam/` sur chaque nœud.
+Accepts a folder of `.eml` files, a Maildir, an mbox or a single file. The PMG quarantine is in `/var/spool/pmg/spam/` on each node.
 
-Règles qui décident du résultat :
+The rules that decide the result:
 
-- **Vérifie la quarantaine.** Sans tri, le modèle recopie les erreurs de SpamAssassin.
-- **Ajoute les spams passés au travers.** Ce sont eux qui apportent du neuf.
-- **Varie le ham** : factures, notifications, newsletters voulues, codes de connexion, échanges pros.
-- **N'importe pas les dossiers « Envoyés ».**
-- **Même période** pour le spam et le ham, sinon le modèle apprend l'année.
-- **Sujet modifié** : le préfixe `SPAM:` de PMG est retiré tout seul. Si tu en utilises un autre, adapte `RE_TAGSUBJ` dans `pmgml/mail.py`.
+- **Check the quarantine.** Unsorted, it teaches the model SpamAssassin's mistakes.
+- **Add the spam that got through.** That is what brings something new.
+- **Vary the ham**: invoices, notifications, wanted newsletters, login codes, business conversations.
+- **Do not import "Sent" folders.**
+- **Same period** for spam and ham, otherwise the model learns the year.
+- **Modified subject**: PMG's `SPAM:` prefix is removed automatically. If you use another one, adapt `RE_TAGSUBJ` in `pmgml/mail.py`.
 
-Volume : 500 de chaque au minimum, 5 000 à 10 000 visés. Il faut environ 15 000 hams pour en garder 2 000 à 3 000 au réglage des seuils ; en dessous, le taux de 0,1 % est approximatif.
+Volume: at least 500 of each, 5,000 to 10,000 as a target. It takes about 15,000 hams to keep 2,000 to 3,000 of them for setting the thresholds; below that, the 0.1% rate is approximate.
 
-### Corpus publics (en renfort)
+### Public corpora (as a complement)
 
 ```bash
 ./fetch-corpus.sh corpus
@@ -55,48 +58,48 @@ python -m pmgml import corpus/sa/20050311_spam_2     --label spam --source sa
 python -m pmgml stats
 ```
 
-| Source | Conditions |
+| Source | Terms |
 | --- | --- |
-| untroubled.org (Bruce Guenter) | sans restriction, attribution demandée |
-| SpamAssassin public corpus | corpus public |
+| untroubled.org (Bruce Guenter) | no restriction, attribution requested |
+| SpamAssassin public corpus | public corpus |
 
-Retirés en 0.4.0, les trois CSV du lot Zenodo 8339691 (CEAS_08, Nazario, TREC_07). Le lot les publie sous CC BY 4.0,
-mais la licence des corpus d'origine n'a pas pu être lue : le NIST écrit que les corpus TREC 2006 et 2007 ne sont plus
-distribués à cause de données personnelles, et les accords TREC limitent l'usage à la recherche, sans redistribution ;
-pour CEAS 2008, aucune licence trouvée ; le site d'origine de Nazario ne répondait pas. La commande `import-csv` reste
-pour un fichier dont tu connais les droits.
+Removed in 0.4.0: the three CSV files of the Zenodo record 8339691 (CEAS_08, Nazario, TREC_07). The record publishes them
+under CC BY 4.0, but the licence of the original corpora could not be read: NIST writes that the TREC 2006 and 2007 corpora
+are no longer distributed because of personal data, and the TREC agreements limit use to research, without redistribution;
+no licence was found for CEAS 2008; Nazario's original site did not answer. The `import-csv` command remains, for a file
+whose rights you know.
 
-`phishing_pot` est volontairement absent : sa licence CC BY-NC exclut l'usage commercial.
+`phishing_pot` is left out on purpose: its CC BY-NC licence excludes commercial use.
 
-Tes mails pèsent 5 fois plus que les mails publics. Un CSV importé n'alimente que le modèle de mots, car il n'a pas de structure MIME.
+Your own messages weigh 5 times more than public ones. An imported CSV only feeds the word model, because it has no MIME structure.
 
-## 3. Entraîner
+## 3. Train
 
 ```bash
 python -m pmgml train --out model
 cat model/rapport.md
 ```
 
-- **Découpage temporel** : 65 % des mails pour apprendre, les 15 % suivants pour régler les seuils, les 20 % les plus récents pour tester.
-- **Campagnes déjà vues** écartées du test, pour ne pas gonfler le résultat.
-- **`audit.csv`** liste les étiquettes douteuses. À traiter, puis réentraîner :
+- **Split by time**: 65% of the messages to learn, the next 15% to set the thresholds, the most recent 20% to test.
+- **Campaigns already seen** are left out of the test, so as not to inflate the result.
+- **`audit.csv`** lists the doubtful labels. Process them, then train again:
 
 ```bash
 python -m pmgml show 37272e68b5f35879
-python -m pmgml relabel 37272e68b5f35879 spam   # ou ham, ou drop
+python -m pmgml relabel 37272e68b5f35879 spam   # or ham, or drop
 ```
 
-Pour l'activer, regarde la ligne « 1,9 » du rapport, colonne « borne haute 95 % ».
+Before activating it, look at the "1,9" row of the report, column "borne haute 95 %" (95% upper bound).
 
-| Score | Signification |
+| Score | Meaning |
 | --- | --- |
-| 0 | rien à signaler, SpamAssassin décide seul |
-| 1 à 1,9 | entre 1 % et 0,1 % de faux positifs visés |
-| 1,9 | au-delà du seuil de 0,1 % |
+| 0 | nothing to report, SpamAssassin decides alone |
+| 1 to 1.9 | between 1% and 0.1% of false positives targeted |
+| 1.9 | beyond the 0.1% threshold |
 
-## 4. Déployer sur PMG
+## 4. Deploy on PMG
 
-À faire sur **chaque nœud** du cluster, avant d'activer l'option.
+To be done on **every node** of the cluster, before turning the option on.
 
 ```bash
 apt install python3-venv libgomp1
@@ -107,10 +110,10 @@ install -m 755 deploy/fluid-ng-pmg-ml-check /usr/local/bin/fluid-ng-pmg-ml-check
 install -m 644 deploy/fluid-ng-pmg-ml.service /etc/systemd/system/
 echo 'mode=shadow' > /etc/fluid-ng-pmg-ml.conf
 systemctl daemon-reload && systemctl enable --now fluid-ng-pmg-ml
-/usr/local/bin/fluid-ng-pmg-ml-check v1 /chemin/test.eml    # doit afficher v1 puis OK
+/usr/local/bin/fluid-ng-pmg-ml-check v1 /path/test.eml    # must print v1 then OK
 ```
 
-Dans `/etc/pmg/pmg.conf`, section `admin` :
+In `/etc/pmg/pmg.conf`, section `admin`:
 
 ```
 section: admin
@@ -118,106 +121,106 @@ section: admin
 	custom_check_path /usr/local/bin/fluid-ng-pmg-ml-check
 ```
 
-Puis `systemctl restart pmg-smtp-filter`.
+Then `systemctl restart pmg-smtp-filter`.
 
-### Observer, puis activer
+### Watch first, then activate
 
-En mode `shadow`, le script note tout et n'influence rien :
+In `shadow` mode, the script records everything and influences nothing:
 
 ```bash
 journalctl -t fluid-ng-pmg-ml -f
 ```
 
-Après une à deux semaines sans mauvaise surprise, écris `mode=active` dans `/etc/fluid-ng-pmg-ml.conf`. Effet immédiat, sans redémarrage. Retour arrière : `mode=shadow`.
+After one or two weeks without a bad surprise, write `mode=active` in `/etc/fluid-ng-pmg-ml.conf`. It takes effect at once, without a restart. To go back: `mode=shadow`.
 
-### Nouveau modèle
+### New model
 
-Voir la section 5. À la main : copie le dossier vers `/opt/fluid-ng-pmg-ml/model`, puis `systemctl reload fluid-ng-pmg-ml`. Un modèle illisible est refusé et l'ancien reste en service.
+See section 5. By hand: copy the folder to `/opt/fluid-ng-pmg-ml/model`, then `systemctl reload fluid-ng-pmg-ml`. An unreadable model is refused and the old one stays in service.
 
-## 5. Signalements des utilisateurs (Zimbra)
+## 5. User reports (Zimbra)
 
-PMG reste le seul antispam. Zimbra ne sert que de capteur : à chaque clic « spam » ou « non spam », il envoie une copie du mail à un compte dédié. D'après son code (`SpamHandler.java`), cela dépend seulement des deux adresses ci-dessous, pas de l'antispam de Zimbra, qui reste coupé.
+PMG remains the only anti-spam. Zimbra is only a sensor: at each "spam" or "not spam" click, it sends a copy of the message to a dedicated account. According to its code (`SpamHandler.java`), this depends only on the two addresses below, not on Zimbra's own anti-spam, which stays off.
 
-**Un clic n'entraîne jamais rien directement.**
+**A click never trains anything directly.**
 
-### Régler Zimbra
+### Set up Zimbra
 
-En tant qu'utilisateur `zimbra` :
+As the `zimbra` user:
 
 ```bash
 SECRET="pmgml-$(openssl rand -hex 8)"; echo "$SECRET"
-zmprov ca signal-spam@exemple.fr 'MOT_DE_PASSE_1' zimbraHideInGal TRUE
-zmprov ca signal-ham@exemple.fr  'MOT_DE_PASSE_2' zimbraHideInGal TRUE
-# noter les valeurs actuelles avant de les changer
+zmprov ca signal-spam@example.com 'PASSWORD_1' zimbraHideInGal TRUE
+zmprov ca signal-ham@example.com  'PASSWORD_2' zimbraHideInGal TRUE
+# write down the current values before changing them
 zmprov gacf | grep -E 'zimbraSpamIs(Not)?SpamAccount|zimbraSpamTrainingSubjectPrefix'
-zmprov mcf zimbraSpamIsSpamAccount signal-spam@exemple.fr \
-           zimbraSpamIsNotSpamAccount signal-ham@exemple.fr \
+zmprov mcf zimbraSpamIsSpamAccount signal-spam@example.com \
+           zimbraSpamIsNotSpamAccount signal-ham@example.com \
            zimbraSpamTrainingSubjectPrefix "$SECRET"
 ```
 
-- Le préfixe est un **secret** : sans lui, n'importe qui pourrait écrire à ces comptes et empoisonner l'apprentissage.
-- Dans `crontab -l`, commente les deux lignes `zmtrainsa`. Celle de 23 h 45 (`--cleanup`) vide ces comptes.
-- Vérifie avec un clic « spam » : `Sent SpamReport` doit apparaître dans `mailbox.log`.
-- Demande aux utilisateurs de signaler **message par message**.
+- The prefix is a **secret**: without it, anyone could write to these accounts and poison the training.
+- In `crontab -l`, comment out the two `zmtrainsa` lines. The 23:45 one (`--cleanup`) empties these accounts.
+- Check with a "spam" click: `Sent SpamReport` must appear in `mailbox.log`.
+- Ask users to report **message by message**.
 
-### Relever et trier
+### Collect and sort
 
 ```bash
-install -m 600 deploy/fluid-ng-pmg-ml-collect.ini /etc/fluid-ng-pmg-ml-collect.ini   # puis le remplir
+install -m 600 deploy/fluid-ng-pmg-ml-collect.ini /etc/fluid-ng-pmg-ml-collect.ini   # then fill it in
 python -m pmgml collect
 python -m pmgml triage
 python -m pmgml review
 ```
 
-| Situation d'une campagne | Effet |
+| State of a campaign | Effect |
 | --- | --- |
-| Spam : 3 personnes dans 2 domaines | apprise |
-| Spam ou ham : 1 utilisateur fiable, seul | à revoir, en tête de liste ; jamais appris seul |
-| Ham : 3 personnes dans 2 domaines | apprise, avec un poids plus faible |
-| Newsletter ou liste signalée en spam | à revoir, jamais automatique |
-| Avis opposés | à revoir |
-| Un seul « non spam » | à revoir : faux positif possible |
-| Moins que le quorum | attend 30 jours, puis expire |
+| Spam: 3 people in 2 domains | learned |
+| Spam or ham: 1 reliable user, alone | to review, at the top of the list; never learned alone |
+| Ham: 3 people in 2 domains | learned, with a lower weight |
+| Newsletter or list reported as spam | to review, never automatic |
+| Conflicting opinions | to review |
+| A single "not spam" | to review: possible false positive |
+| Below the quorum | waits 30 days, then expires |
 
-**Fiable** : au moins 80 % d'avis confirmés, en borne basse statistique. Il faut donc environ 16 avis tranchés sans erreur. Seuls comptent ceux confirmés par toi ou par quorum. `python -m pmgml trust` affiche le classement.
+**Reliable**: at least 80% of confirmed opinions, as a statistical lower bound. That takes about 16 settled opinions without a mistake. Only those confirmed by you or by quorum count. `python -m pmgml trust` shows the ranking.
 
-Un avis fiable ne décide rien. Sur un petit site d'un seul domaine, où le quorum n'arrivera jamais, la voie normale est
-`review` ; on peut aussi mettre `RELIABLE_ALONE = True` dans `pmgml/reports.py`, en sachant qu'un seul compte détourné
-suffit alors à faire apprendre.
+A reliable opinion decides nothing. On a small site with a single domain, where the quorum will never be reached, the
+normal way is `review`; you can also set `RELIABLE_ALONE = True` in `pmgml/reports.py`, knowing that a single hijacked
+account is then enough to have something learned.
 
-Si tous tes utilisateurs sont dans un seul domaine, passe `QUORUM_DOMAINS` à 1 dans `pmgml/reports.py`.
+If all your users are in a single domain, set `QUORUM_DOMAINS` to 1 in `pmgml/reports.py`.
 
-Les noms de ceux qui ont voté sont effacés 90 jours après, une fois le dossier tranché (`VOTE_DAYS`). La fiabilité se
-juge donc sur les avis des 90 derniers jours.
+The names of those who voted are erased 90 days later, once the case is settled (`VOTE_DAYS`). Reliability is therefore
+judged on the opinions of the last 90 days.
 
-### Hams de référence
+### Reference hams
 
 ```bash
-python -m pmgml reference /chemin/hams-verifies
+python -m pmgml reference /path/verified-hams
 ```
 
-Au moins 200, 1 000 conseillés, vérifiés à la main et variés : factures, codes de connexion, newsletters voulues, clients. Ils ne sont **jamais appris**.
+At least 200, 1,000 recommended, checked by hand and varied: invoices, login codes, wanted newsletters, customers. They are **never learned**.
 
-### Mettre en service
+### Put into service
 
-`promote` refuse un modèle qui touche plus de hams de référence que l'actuel. Tolérance : 0,1 % au seuil fort (1,9) et 1 % au seuil faible (1). En cas de refus, rien ne change.
+`promote` refuses a model that hits more reference hams than the current one. Tolerance: 0.1% at the high threshold (1.9) and 1% at the low threshold (1). If refused, nothing changes.
 
 ```bash
 python -m pmgml train --days 90 --out model.new
 python -m pmgml promote --new model.new --current model
-python -m pmgml promote --rollback        # revenir au précédent
+python -m pmgml promote --rollback        # go back to the previous one
 ```
 
-### Automatiser
+### Automate
 
 ```cron
 30 2 * * *  /opt/fluid-ng-pmg-ml/deploy/cycle.sh nuit
 0  4 * * 0  NODES="fluid-ng-pmg-ml-push@pmg1 fluid-ng-pmg-ml-push@pmg2" /opt/fluid-ng-pmg-ml/deploy/cycle.sh semaine
 ```
 
-Le cycle hebdomadaire purge aussi tes mails de plus de 90 jours, sauf les hams de référence. Il suppose le dépôt complet et son `venv` dans `/opt/fluid-ng-pmg-ml` sur la machine d'entraînement.
+The weekly cycle (`semaine`; `nuit` is the nightly one) also purges your own messages older than 90 days, except the reference hams. It expects the full repository and its `venv` in `/opt/fluid-ng-pmg-ml` on the training machine.
 
-La machine d'entraînement lit du courrier hostile : elle n'a **pas root** sur les passerelles. Sur chaque nœud :
+The training machine reads hostile mail: it does **not have root** on the gateways. On each node:
 
 ```bash
 useradd --system --create-home --shell /bin/sh fluid-ng-pmg-ml-push
@@ -227,39 +230,39 @@ install -m 644 deploy/fluid-ng-pmg-ml-reload.path deploy/fluid-ng-pmg-ml-reload.
 systemctl daemon-reload && systemctl enable --now fluid-ng-pmg-ml-reload.path
 ```
 
-Puis, dans le `authorized_keys` de `fluid-ng-pmg-ml-push`, une seule ligne, la clé publique de la machine d'entraînement :
+Then, in the `authorized_keys` of `fluid-ng-pmg-ml-push`, a single line, the public key of the training machine:
 
 ```
 restrict,command="/usr/local/bin/fluid-ng-pmg-ml-receive" ssh-ed25519 AAAA... fluid-ng-pmg-ml
 ```
 
-## 6. Comparer avec Rspamd
+## 6. Compare with Rspamd
 
-Voir [observe/README.md](observe/README.md) : Rspamd note une copie du trafic, PMG continue de décider seul.
+See [observe/README.md](observe/README.md) (in French): Rspamd scores a copy of the traffic, PMG keeps deciding alone.
 
-## Comportement avec PMG
+## Behaviour with PMG
 
-Vérifié dans le code de `pmg-api` (branche master, décembre 2026) :
+Checked in the `pmg-api` code (master branch, December 2026):
 
-- Le score est **additionné** à celui de SpamAssassin.
-- La règle de quarantaine d'origine agit **dès 3 points**. D'où le plafond de 1,9, appliqué par le démon et de nouveau par le script.
-- SpamAssassin n'est lancé que si le total avant lui est inférieur à 5 ; une détection heuristique ClamAV compte aussi dans ce total.
-- Il n'existe **qu'un seul** emplacement de contrôle personnalisé. Le script fourni gère à la fois `fluid-ng-pmg-ml` et la copie pour l'observation.
-- Le script s'exécute aussi sur les mails sortants.
+- The score is **added** to SpamAssassin's.
+- The default quarantine rule acts **from 3 points**. Hence the 1.9 cap, applied by the daemon and again by the script.
+- SpamAssassin only runs if the total before it is below 5; a ClamAV heuristic detection also counts in that total.
+- There is **only one** custom check slot. The script provided handles both `fluid-ng-pmg-ml` and the copy for observation.
+- The script also runs on outgoing messages.
 
-Si le démon est arrêté, trop lent (3 s) ou en erreur, le script répond `OK` : le mail suit son cours normal.
+If the daemon is stopped, too slow (3 s) or failing, the script answers `OK`: the message follows its normal course.
 
-## RGPD
+## GDPR
 
-- `corpus.db` contient des mails en clair, et le nom des utilisateurs qui signalent : fichier en mode 600, à garder sur un disque chiffré et hors sauvegardes longues.
-- Purge de tes mails importés depuis plus de 90 jours : `python -m pmgml purge --days 90`. À mettre en cron.
-- Pour les mails de clients, prévois la base légale et le contrat de sous-traitance avant de collecter.
+- `corpus.db` holds messages in clear, and the names of the users who report: file in mode 600, to be kept on an encrypted disk and out of long-term backups.
+- Purge of your own messages imported more than 90 days ago: `python -m pmgml purge --days 90`. Put it in cron.
+- For customers' mail, settle the legal basis and the data processing agreement before collecting.
 
-## Limites
+## Limits
 
-- Le modèle ne lit ni SPF, ni DKIM, ni listes noires, ni le contenu des images et des PDF. SpamAssassin reste nécessaire.
-- Les en-têtes de liste et de réponse sont falsifiables. Un spammeur peut faire baisser son score, mais jamais sous 0.
-- La collecte Zimbra a été testée avec des rapports simulés au format de `SpamHandler.java`, pas sur un serveur réel.
+- The model reads neither SPF, nor DKIM, nor blocklists, nor the content of images and PDFs. SpamAssassin remains necessary.
+- List and reply headers can be forged. A spammer can lower their score, but never below 0.
+- Collection from Zimbra was tested with simulated reports in the format of `SpamHandler.java`, not on a real server.
 
 ## Tests
 
@@ -267,10 +270,10 @@ Si le démon est arrêté, trop lent (3 s) ou en erreur, le script répond `OK` 
 pip install --require-hashes -r requirements-test.txt && python -m pytest tests
 ```
 
-`test_hostile[mime]` borne un temps de calcul : il échoue sur un processeur ancien (1,3 s pour 0,7 s sur un Xeon de 2016).
+`test_hostile[mime]` bounds a computing time: it fails on an old processor (1.3 s for 0.7 s on a 2016 Xeon).
 
-Pas essayé : un vrai PMG, un vrai Zimbra, le playbook, `fluid-ng-pmg-ml-receive` et l'unité `.path` sous systemd.
+Not tried: a real PMG, a real Zimbra, the playbook, `fluid-ng-pmg-ml-receive` and the `.path` unit under systemd.
 
 ## Licence
 
-Copyright (C) 2026 Christophe BAILLON <cb@eyona.com> and <dev@fluid-ng.com>. AGPL-3.0-or-later, texte dans `LICENSE`.
+Copyright (C) 2026 Christophe BAILLON <cb@eyona.com> and <dev@fluid-ng.com>. AGPL-3.0-or-later, text in `LICENSE`.
