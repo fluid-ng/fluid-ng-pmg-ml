@@ -145,7 +145,18 @@ PMG remains the only anti-spam. Zimbra is only a sensor: at each "spam" or "not 
 
 ### Set up Zimbra
 
-As the `zimbra` user:
+**First, stop Zimbra's nightly job.** Its crontab runs `zmtrainsa` every evening: it trains Zimbra's own anti-spam from the
+two report accounts, then `zmtrainsa --cleanup` **empties them**, before `collect` has read them. On each MTA server, as
+the `zimbra` user:
+
+```bash
+zmlocalconfig -e zmtrainsa_cleanup_host=false    # no more emptying
+crontab -e                                       # comment out the two zmtrainsa lines
+```
+
+After each Zimbra upgrade, check both: `zmlocalconfig zmtrainsa_cleanup_host` and `crontab -l | grep zmtrainsa`.
+
+Then, as the `zimbra` user:
 
 ```bash
 SECRET="pmgml-$(openssl rand -hex 8)"; echo "$SECRET"
@@ -159,7 +170,6 @@ zmprov mcf zimbraSpamIsSpamAccount signal-spam@example.com \
 ```
 
 - The prefix is a **secret**: without it, anyone could write to these accounts and poison the training.
-- In `crontab -l`, comment out the two `zmtrainsa` lines. The 23:45 one (`--cleanup`) empties these accounts.
 - Check with a "spam" click: `Sent SpamReport` must appear in `mailbox.log`.
 - Ask users to report **message by message**.
 

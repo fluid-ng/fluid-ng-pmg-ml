@@ -144,7 +144,18 @@ PMG reste le seul antispam. Zimbra ne sert que de capteur : à chaque clic « sp
 
 ### Régler Zimbra
 
-En tant qu'utilisateur `zimbra` :
+**D'abord, arrêter la tâche de nuit de Zimbra.** Sa crontab lance `zmtrainsa` chaque soir : il entraîne l'antispam de Zimbra
+avec les deux comptes de signalement, puis `zmtrainsa --cleanup` **les vide**, avant que `collect` les ait lus. Sur chaque
+serveur MTA, en tant qu'utilisateur `zimbra` :
+
+```bash
+zmlocalconfig -e zmtrainsa_cleanup_host=false    # plus de vidage
+crontab -e                                       # commenter les deux lignes zmtrainsa
+```
+
+Après chaque mise à jour de Zimbra, vérifie les deux : `zmlocalconfig zmtrainsa_cleanup_host` et `crontab -l | grep zmtrainsa`.
+
+Ensuite, en tant qu'utilisateur `zimbra` :
 
 ```bash
 SECRET="pmgml-$(openssl rand -hex 8)"; echo "$SECRET"
@@ -158,7 +169,6 @@ zmprov mcf zimbraSpamIsSpamAccount signal-spam@exemple.fr \
 ```
 
 - Le préfixe est un **secret** : sans lui, n'importe qui pourrait écrire à ces comptes et empoisonner l'apprentissage.
-- Dans `crontab -l`, commente les deux lignes `zmtrainsa`. Celle de 23 h 45 (`--cleanup`) vide ces comptes.
 - Vérifie avec un clic « spam » : `Sent SpamReport` doit apparaître dans `mailbox.log`.
 - Demande aux utilisateurs de signaler **message par message**.
 
